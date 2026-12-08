@@ -2,3 +2,5 @@
 *.bin binary
 prebuilt/mkbootimg binary
 *.sh text eol=lf
+NOTICE text eol=lf
+recovery/root/system/bin/* text eol=lf
