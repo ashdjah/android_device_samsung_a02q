@@ -2,16 +2,27 @@
 
 TWRP Device Tree for Samsung Galaxy A02s (SM-A025F / SM-A025F/DS) — Android 12
 
+**Status: unmaintained — the maintainer no longer has a test device.**
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Build TWRP](https://github.com/ashdjah/android_device_samsung_a02q/actions/workflows/twrp-build.yml/badge.svg)](https://github.com/ashdjah/android_device_samsung_a02q/actions/workflows/twrp-build.yml)
 
 ---
 
-## ⚠️ Important Warning — Read Before Flashing
+## 🛑 Project status: unmaintained, no test device
+
+**The maintainer no longer has an SM-A025F.** No build in this repository can be tested on hardware. Treat every build as experimental.
+
+**No release is recommended.** The last build marked "recommended", `20261122d`, has open reports that are not fixed in it:
+
+- **#8** — after flashing `20261122d`, USB stopped enumerating, including Samsung download mode.
+- **#7** — wipe/mount fails on dynamic partitions ("Block device required"). The fix (`08e898e`) is only on `main`.
+- **#9** — `autoreboot` can fire during a backup or zip install; `cancel` leaves watcher processes alive.
+- **#4** — touch firmware is present for one panel only; other panel variants may have no touch.
 
 **Use at your own risk.** CI build success does **not** guarantee that recovery will boot on every unit, that all panel variants will work, that decryption will function, or that your data will be safe.
 
-**20261122d:** User reported real-hardware test on SM-A025F with touch working. Other features/hardware variants still need broader verification.
+**One unit was reported working on `20261122d` with touch.** Other features and panel variants were not verified.
 
 Building, flashing, or using this project is entirely **at your own risk**. The maintainer and contributors are **not responsible** for:
 - Device bricking (soft/hard brick)
@@ -49,12 +60,13 @@ Building, flashing, or using this project is entirely **at your own risk**. The 
 | Feature | Status | Notes |
 |---------|--------|-------|
 | CI Build | ✅ Passing | GitHub Actions workflow on `main` |
-| Boot to TWRP | ⚠️ Reported working | User-reported on 20261122d; broader verification needed |
+| Boot to TWRP | ⚠️ Reported once | User-reported on 20261122d; not retested; no maintainer device |
 | Touch (ICNL9911C, hwid 991110) | ✅ Reported working | 20261122d force-loads `chipone-tddi.bin` via CTS `update_from_file` |
 | Touch (other panel variants) | ❌ Untested | See issue #4 for variants/evidence |
 | Brightness | ❌ Untested | Path verified from ADB |
-| USB/ADB in recovery | ⚠️ Reported working | User-reported via Bugjaeger/adb; broader verification needed |
-| Boot-loop failsafe / autoreboot | ⚠️ Implemented, limited verification | 45s autoreboot, 3-attempt/180s failsafe, BCB cleanup |
+| USB/ADB in recovery | ⚠️ Mixed | Reported working, then USB loss reported after two days (#8) |
+| Wipe / mount (dynamic partitions) | ❌ Broken in 20261122d | Fix `08e898e` is only on `main` (#7) |
+| Boot-loop failsafe / autoreboot | ⚠️ Implemented, open bug | Timer can fire mid-operation; cancel leaks watchers (#9) |
 | Decryption / FBE | ⚠️ Limited | Run `multidisabler` if needed; understand data-at-rest risks |
 | MTP | ❌ Untested | May require kernel changes |
 
@@ -112,13 +124,13 @@ make recoveryimage -j$(nproc)
 # out/target/product/a02q/recovery.tar (Odin-flashable)
 ```
 
-### Latest Release
+### Releases and builds
 
-Use the latest release unless you have a specific reason to test an older one. Older releases are kept for testing/changing release code and are marked **not recommended**.
+**No release is recommended.** The newest release, `20261122d`, predates the USB and fstab fixes and has open bug reports (#7, #8, #9). Older releases are marked "not recommended".
 
-- **Recommended:** [twrp-12.1-a02q-20261122d](https://github.com/ashdjah/android_device_samsung_a02q/releases/tag/twrp-12.1-a02q-20261122d)
-- Older builds: see [Releases](https://github.com/ashdjah/android_device_samsung_a02q/releases) (marked sıkıntılı/not recommended)
-- Untested EDL recovery package: [edl-a02q-recovery-untested-20261122](https://github.com/ashdjah/android_device_samsung_a02q/releases/tag/edl-a02q-recovery-untested-20261122)
+- [Release list](https://github.com/ashdjah/android_device_samsung_a02q/releases) — read the status section above first.
+- A CI artifact from `main` contains the unreleased fixes, but it is not tested on hardware.
+- The EDL package is untested and must not be used by non-experts.
 
 ### CI Build & Artifact Access
 
@@ -145,7 +157,7 @@ Samsung SM-A025F/DS uses **Download Mode + Odin**, not fastboot.
 
 ### Flash via Odin
 
-1. Download `recovery.tar` from the [latest release](https://github.com/ashdjah/android_device_samsung_a02q/releases/tag/twrp-12.1-a02q-20261122d).
+1. Get `recovery.tar` from a CI run on `main` (Actions → Build TWRP → artifact) or from a release. No release is recommended; read the status section first.
 2. Boot device into Download Mode.
 3. Open Odin, **uncheck Auto Reboot**.
 4. Load `recovery.tar` into **AP**.
@@ -173,19 +185,30 @@ If TWRP fails to boot or causes a bootloop:
 
 ---
 
+## 🐞 Known issues (open)
+
+| # | Issue | Effect |
+|---|-------|--------|
+| [#4](https://github.com/ashdjah/android_device_samsung_a02q/issues/4) | Touch firmware missing for some panel variants | No touch on txd_inx, ls_boe, novatek or cyttsp5 panels |
+| [#7](https://github.com/ashdjah/android_device_samsung_a02q/issues/7) | Wipe/mount fails on dynamic partitions | Wipe fails with "Block device required"; fix only on `main` |
+| [#8](https://github.com/ashdjah/android_device_samsung_a02q/issues/8) | USB not detected, including download mode | Possible loss of USB/download mode after flashing |
+| [#9](https://github.com/ashdjah/android_device_samsung_a02q/issues/9) | autoreboot cancel leaves watchers; timer can fire mid-operation | Interrupted backup or install |
+
+---
+
 ## 🐛 Troubleshooting
 
 | Issue | Possible Cause | Solution |
 |-------|---------------|----------|
 | **Bootloop after flash** | Stock recovery restoration | Disable auto-reboot in Odin; boot to Recovery immediately after flashing. Rename `system/recovery-from-boot.p` to `.bak` |
-| **Bootloop after flash** | vbmeta verification enabled | Flash `vbmeta_disabled.tar` in AP slot with flags=2 |
+| **Bootloop after flash** | vbmeta verification enabled | This repo ships no recommended vbmeta. Do not flash one from another device or repo. Restore your own backup. |
 | **Touch not working (ICNL9911C)** | CTS driver did not load firmware at boot | Fixed in 20261122d by `touch-fw.sh` force-loading `cts_firmware/update_from_file`. Manual temp test: `echo /vendor/firmware/chipone-tddi.bin > /sys/devices/platform/soc/78b7000.spi/spi_master/spi3/spi3.3/cts_firmware/update_from_file` |
 | **Touch not working (other panel)** | Different controller/firmware | Collect `dmesg`/panel cmdline and report in #4 with evidence |
 | **No backlight control** | Wrong brightness path | Verify `/sys/class/leds/lcd-backlight/brightness` or `/sys/class/backlight/panel0-backlight/brightness` on your device |
 | **MTP not working** | Kernel limitation | MTP may require kernel modification; not fixable in device tree alone |
 | **Data not mounting/decrypting** | FBE encryption | Run `multidisabler` in TWRP Terminal, then Format Data. Understand data-at-rest risks |
 | **Build fails: missing prebuilts** | `prebuilt/kernel`, `dtb.img`, `dtbo.img`, `mkbootimg` absent | Place files in `prebuilt/` (see `prebuilt/README.md`) |
-| **Build fails: tar error** | GNU tar `-H` flag | Use `--format=ustar` instead of `-H ustar` (fixed in `bootimg.mk`) |
+| **Build fails: tar error** | GNU tar format | `bootimg.mk` now uses `tar --format=ustar`. Re-run the build; do not switch back to `-H ustar`. |
 | **Build fails: envsetup nounset** | `set -u` with AOSP envsetup | Use `set +u` before sourcing `build/envsetup.sh` (fixed in workflow) |
 
 ### Reporting a Bug
@@ -267,11 +290,11 @@ Bu depo, **Samsung Galaxy A02s (SM-A025F)** cihazı için **Android 12 / TWRP 3.
 - Notch offsets kaldırıldı (SM-A025F'de notch yok)
 - Varsayılan parlaklık 180 olarak ayarlandı
 - `vendorsetup.sh`'den OrangeFox özel değişkenleri kaldırıldı
-- AVB devre dışı vbmeta desteği (`--flags 2`)
+- AVB test anahtarı ile derleme (ürün imzası için uygun değil)
 - GitHub Actions CI derleme desteği (Ubuntu 22.04, JDK 11)
 
 ### ⚠️ Önemli Uyarı
-Bu cihaz ağacı **henüz test edilmemiştir**. Derleme, donanım uygunluğu ve tüm işlevsellik "olduğu gibi" sunulur, hiçbir garanti yoktur. Derleme, test veya kullanım tamamen kendi sorumluluğunuzdadır. Geliştirici ve katkıda bulunanlar, cihaz bozulması (soft/hard brick), veri kaybı, garanti kaybı veya her türlü hasardan sorumlu tutulamaz.
+Bu ağaç bir cihazda denendi ve dokunmatik çalıştı bildirildi. Bakımcının artık SM-A025F cihazı yok; yeni build'ler donanımda test edilemiyor. **Önerilen sürüm yok.** `20261122d` sürümünde açık USB (#8), wipe (#7) ve autoreboot (#9) sorunları var. Derleme, donanım uygunluğu ve tüm işlevsellik "olduğu gibi" sunulur, hiçbir garanti yoktur. Derleme, test veya kullanım tamamen kendi sorumluluğunuzdadır. Geliştirici ve katkıda bulunanlar, cihaz bozulması (soft/hard brick), veri kaybı, garanti kaybı veya her türlü hasardan sorumlu tutulamaz.
 
 **Flashing işleminden önce:**
 1. Stok firmware yedeğinizi alın (BL, AP, CP, CSC)

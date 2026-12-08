@@ -12,7 +12,7 @@ fail() {
     errors=$((errors + 1))
 }
 
-scripts=$(git ls-files 'recovery/root/system/bin/*.sh')
+scripts=$(git ls-files 'recovery/root/system/bin/*')
 if [ -z "$scripts" ]; then
     fail "no recovery shell scripts found"
 fi

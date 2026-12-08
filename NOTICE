@@ -1,0 +1,34 @@
+Third-party components
+======================
+
+This repository is a TWRP device tree. The MIT license in LICENSE covers the
+device tree files written for this project. It does not relicense the
+components below.
+
+prebuilt/kernel, prebuilt/dtb.img, prebuilt/dtbo.img
+----------------------------------------------------
+Source: https://github.com/Ragekill3377/a02q_twrp_tree_omni (prebuilt/)
+
+The Linux kernel is licensed under GPLv2. This repository does not contain
+kernel source code. A redistributor of a kernel binary must provide the
+corresponding source, or a written offer to provide it, as the GPL requires.
+Get the exact source from the original provider before you redistribute these
+blobs.
+
+prebuilt/mkbootimg
+------------------
+A prebuilt Android mkbootimg tool. Original source: AOSP (Apache-2.0).
+
+recovery/root/system/bin/multidisabler
+-------------------------------------
+Samsung service disabler by Ian Macdonald. Keep the original author's terms.
+
+Firmware blobs in recovery/root/vendor/firmware/
+------------------------------------------------
+Samsung/Chipone/Himax firmware. All rights remain with their owners. They are
+included only to make recovery work on the SM-A025F.
+
+AOSP and TWRP
+-------------
+Files derived from AOSP and Team Win Recovery Project keep their original
+licenses (Apache-2.0 and others). See the file headers.

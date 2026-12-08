@@ -101,17 +101,34 @@ clear_bcb() {
 # --- Elle iptal: "autoreboot.sh cancel" -------------------------------------
 case "$1" in
     cancel | stop | iptal)
+        # Stop the watcher children first. They exit on STOP; killing the
+        # parent alone would leave them running forever.
+        : > "$STOP" 2>/dev/null
         : > /tmp/ready 2>/dev/null
         log "manuel iptal istendi (adb/shell)"
         if [ -f "$PIDFILE" ]; then
             old=$(cat "$PIDFILE" 2>/dev/null)
-            [ -n "$old" ] && kill "$old" 2>/dev/null
-            log "calisan surec olduruldu (pid=$old)"
+            # PID reuse is real: only kill the PID if it is still this script.
+            if [ -n "$old" ] && grep -qa 'autoreboot' "/proc/$old/cmdline" 2>/dev/null; then
+                kill "$old" 2>/dev/null
+                log "calisan surec olduruldu (pid=$old)"
+            else
+                log "PID $old autoreboot degil veya yok; oldurulmedi"
+            fi
         fi
         echo "autoreboot: iptal edildi"
         exit 0
         ;;
 esac
+
+# TWRP is in the middle of an operation (backup, restore, zip install):
+# never reboot under it. TWRP writes operation_start and operation_end
+# to /tmp/recovery.log; a start without a matching end means busy.
+operation_running() {
+    [ -s /tmp/recovery.log ] || return 1
+    awk '/operation_start/ { s = NR } /operation_end/ { e = NR } END { exit !(s > e) }' \
+        /tmp/recovery.log 2>/dev/null
+}
 
 echo "$$" > "$PIDFILE" 2>/dev/null
 log "basladi (pid $$), bekleme suresi ${DELAY}sn"
@@ -218,6 +235,12 @@ wait
 
 if [ -s "$HIT" ]; then
     log "IPTAL: girdi algilandi -> $(tr '\n' ' ' < "$HIT")"
+    clear_attempts
+    exit 0
+fi
+
+if operation_running; then
+    log "IPTAL: TWRP islemi suruyor, reboot edilmedi"
     clear_attempts
     exit 0
 fi
