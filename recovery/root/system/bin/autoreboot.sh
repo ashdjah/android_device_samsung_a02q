@@ -22,25 +22,44 @@
 #
 # Log: /tmp/autoreboot.log  (ve /tmp/recovery.log)
 #
+# #9 duzeltmesi:
+#   - iptal, once watcher alt sureclerini bekler ve oldurur; artik
+#     arka planda sonsuza kadar donen surec kalmaz
+#   - geri sayim bittikten sonra VE reboot'tan hemen once TWRP islem
+#     durumu tekrar kontrol edilir; yedek/restore/zip kurulumu sirasinda
+#     cihaz reboot edilmez
+#   - islem bitene kadar beklenir (en fazla AUTOREBOT_OP_WAIT saniye)
+#
+# Test kancalari (varsayilanlar cihazdaki davranisi korur):
+#   AUTOREBOT_TMP, AUTOREBOT_CACHE, AUTOREBOT_RECOVERY_LOG,
+#   AUTOREBOT_DELAY, AUTOREBOT_OP_WAIT, AUTOREBOT_REBOOT
+#
 
-LOG=/tmp/autoreboot.log
-DELAY=45
-HIT=/tmp/autoreboot.hit
-STOP=/tmp/autoreboot.stop
-PIDFILE=/tmp/autoreboot.pid
+TMP="${AUTOREBOT_TMP:-/tmp}"
+CACHE="${AUTOREBOT_CACHE:-/cache}"
+RECOVERY_LOG="${AUTOREBOT_RECOVERY_LOG:-/tmp/recovery.log}"
+DELAY="${AUTOREBOT_DELAY:-45}"
+OP_WAIT="${AUTOREBOT_OP_WAIT:-600}"
+REBOOT_CMD="${AUTOREBOT_REBOOT:-reboot}"
+
+LOG="$TMP/autoreboot.log"
+HIT="$TMP/autoreboot.hit"
+STOP="$TMP/autoreboot.stop"
+PIDFILE="$TMP/autoreboot.pid"
+WATCHFILE="$TMP/autoreboot.watch"
 
 # Boot basarisiz olursa kilitli kalmayalim diye: /cache reboot'lar arasinda
-# yasayan bir sayac tutar. Android acilip kal irsa bir daha buraya gelinmez;
-# geri gelinirse (boot失败) sayac artar. Esikten sonra otomatik reboot
+# yasayan bir sayac tutar. Android acilip kalirsa bir daha buraya gelinmez;
+# geri gelinirse (boot basarisiz) sayac artar. Esikten sonra otomatik reboot
 # durdurulur ve TWRP adb icin acik kalir.
-COUNT_FILE=/cache/.autoreboot_attempts
-LAST_FILE=/cache/.autoreboot_last
+COUNT_FILE="$CACHE/.autoreboot_attempts"
+LAST_FILE="$CACHE/.autoreboot_last"
 MAX_ATTEMPTS=3
 REBOOT_WINDOW=180
 
 log() {
     echo "[autoreboot] $*" >> "$LOG" 2>/dev/null
-    echo "[autoreboot] $*" >> /tmp/recovery.log 2>/dev/null
+    echo "[autoreboot] $*" >> "$RECOVERY_LOG" 2>/dev/null
 }
 
 read_count() {
@@ -63,7 +82,7 @@ record_attempt() {
         fi
     fi
     count=$((count + 1))
-    mkdir -p /cache 2>/dev/null
+    mkdir -p "$CACHE" 2>/dev/null
     echo "$count" > "$COUNT_FILE" 2>/dev/null
     echo "$now" > "$LAST_FILE" 2>/dev/null
     log "boot denemesi sayaci: $count/$MAX_ATTEMPTS"
@@ -98,46 +117,98 @@ clear_bcb() {
     sync
 }
 
+# --- Watcher yonetimi -------------------------------------------------------
+# Her arka plan alt surecinin PID'si WATCHFILE'a yazilir. Iptal ve cikis
+# yollarinda hepsi once TERM, sonra KILL alir; boylece #9'daki "cancel
+# watcher'lari birakiyor" durumu olusmaz.
+
+track() {
+    # $1: baslatilacak komut (alt kabuk), kalanlar: arguman yok
+    echo $! >> "$WATCHFILE"
+}
+
+stop_watchers() {
+    : > "$STOP" 2>/dev/null
+    [ -f "$WATCHFILE" ] || return 0
+    pids=$(cat "$WATCHFILE" 2>/dev/null)
+    [ -n "$pids" ] || { rm -f "$WATCHFILE"; return 0; }
+    for p in $pids; do
+        kill -TERM "$p" 2>/dev/null
+    done
+    i=0
+    while [ "$i" -lt 30 ]; do
+        alive=0
+        for p in $pids; do
+            kill -0 "$p" 2>/dev/null && alive=1
+        done
+        [ "$alive" -eq 0 ] && break
+        sleep 0.1
+        i=$((i + 1))
+    done
+    for p in $pids; do
+        kill -KILL "$p" 2>/dev/null
+    done
+    rm -f "$WATCHFILE"
+}
+
+# --- TWRP islem durumu ------------------------------------------------------
+# TWRP, islem basinda "operation_start", sonunda "operation_end" yazar.
+# Eslesmemis bir start varsa islem hala suruyordur.
+operation_running() {
+    [ -s "$RECOVERY_LOG" ] || return 1
+    busy=$(awk '/operation_start/ { s = NR } /operation_end/ { e = NR } END { print (s > e) ? 1 : 0 }' \
+        "$RECOVERY_LOG" 2>/dev/null)
+    [ "$busy" = "1" ]
+}
+
+# Islem surerken bekle. Sure sinirini asarsa reboot etmeden cik.
+wait_until_idle() {
+    waited=0
+    while operation_running; do
+        if [ "$waited" -ge "$OP_WAIT" ]; then
+            log "UYARI: islem ${OP_WAIT}s icinde bitmedi, reboot edilmedi"
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    return 0
+}
+
 # --- Elle iptal: "autoreboot.sh cancel" -------------------------------------
 case "$1" in
     cancel | stop | iptal)
         # Stop the watcher children first. They exit on STOP; killing the
         # parent alone would leave them running forever.
-        : > "$STOP" 2>/dev/null
-        : > /tmp/ready 2>/dev/null
+        stop_watchers
+        : > "$TMP/ready" 2>/dev/null
         log "manuel iptal istendi (adb/shell)"
         if [ -f "$PIDFILE" ]; then
             old=$(cat "$PIDFILE" 2>/dev/null)
             # PID reuse is real: only kill the PID if it is still this script.
             if [ -n "$old" ] && grep -qa 'autoreboot' "/proc/$old/cmdline" 2>/dev/null; then
-                kill "$old" 2>/dev/null
+                kill -TERM "$old" 2>/dev/null
                 log "calisan surec olduruldu (pid=$old)"
             else
                 log "PID $old autoreboot degil veya yok; oldurulmedi"
             fi
         fi
+        rm -f "$PIDFILE" 2>/dev/null
         echo "autoreboot: iptal edildi"
         exit 0
         ;;
 esac
 
-# TWRP is in the middle of an operation (backup, restore, zip install):
-# never reboot under it. TWRP writes operation_start and operation_end
-# to /tmp/recovery.log; a start without a matching end means busy.
-operation_running() {
-    [ -s /tmp/recovery.log ] || return 1
-    awk '/operation_start/ { s = NR } /operation_end/ { e = NR } END { exit !(s > e) }' \
-        /tmp/recovery.log 2>/dev/null
-}
-
 echo "$$" > "$PIDFILE" 2>/dev/null
+rm -f "$WATCHFILE" 2>/dev/null
+trap 'stop_watchers' EXIT INT TERM HUP
 log "basladi (pid $$), bekleme suresi ${DELAY}sn"
 
 # ---------------------------------------------------------------------------
 # 1) TWRP arayuzunun acilmasini bekle (recovery.log olusana kadar, en fazla 60 sn)
 # ---------------------------------------------------------------------------
 i=0
-while [ ! -s /tmp/recovery.log ]; do
+while [ ! -s "$RECOVERY_LOG" ]; do
     i=$((i + 1))
     [ "$i" -ge 120 ] && break
     sleep 0.5
@@ -149,7 +220,7 @@ sleep 2
 # 2) Elle iptal isareti
 # ---------------------------------------------------------------------------
 # Hazir isaretleri: adb'den "ready" yazilmis mi?
-for f in /tmp/ready /tmp/-ready /tmp/no-autoreboot /cache/.no-autoreboot; do
+for f in "$TMP/ready" "$TMP/-ready" "$TMP/no-autoreboot" "$CACHE/.no-autoreboot"; do
     if [ -e "$f" ]; then
         log "IPTAL: hazir isareti bulundu -> $f"
         clear_attempts
@@ -181,11 +252,12 @@ for d in /dev/input/event*; do
             esac
         done
     ) &
+    track
 done
 
 # USB tarafi: karsi tarafta bir host (PC veya Termux) varsa da iptal say.
 # /sys/class/udc/<udc>/state "configured" ise konfigurasyon uygulanmis
-# demektir; yani biri baglanmis ve adb kullanıyor. Bu durumda geri sayim
+# demektir; yani biri baglanmis ve adb kullaniyor. Bu durumda geri sayim
 # sonunda reboot etmek baglantiyi oldurur, o yuzden iptal.
 (
     while [ ! -e "$STOP" ]; do
@@ -196,12 +268,13 @@ done
         sleep 1
     done
 ) &
+track
 
 # adb/shell tarafindan "ready" isareti dusulmus mu?
 # adb shell touch /tmp/ready   veya   adb shell touch /tmp/-ready
 (
     while [ ! -e "$STOP" ]; do
-        for f in /tmp/ready /tmp/-ready /tmp/no-autoreboot /cache/.no-autoreboot; do
+        for f in "$TMP/ready" "$TMP/-ready" "$TMP/no-autoreboot" "$CACHE/.no-autoreboot"; do
             if [ -e "$f" ]; then
                 echo "isaret:$f" >> "$HIT"
                 exit 0
@@ -210,6 +283,20 @@ done
         sleep 0.5
     done
 ) &
+track
+
+# TWRP islem durumu: yedek/restore/zip kurulumu sirasinda geri sayim
+# isaretlenir, boylece islem bitmeden reboot edilmez.
+(
+    while [ ! -e "$STOP" ]; do
+        if operation_running; then
+            echo "twrp-islemi" >> "$HIT"
+            exit 0
+        fi
+        sleep 1
+    done
+) &
+track
 
 # TWRP'de bir ayar degisirse (kullanici menuyu kullaniyor) iptal.
 # /data/.twrps TWRP'nin ayarlari; dokunmatik calisiyorsa zaten geri sayima
@@ -226,17 +313,30 @@ if [ -f /data/.twrps ]; then
             sleep 1
         done
     ) &
+    track
 fi
 
 log "$devs girdi aygiti dinleniyor, ${DELAY}sn"
 sleep "$DELAY"
-: > "$STOP" 2>/dev/null
-wait
+
+# Geri sayim bitti: watcher'lari kapat, sonucu oku.
+stop_watchers
+rm -f "$WATCHFILE" 2>/dev/null
 
 if [ -s "$HIT" ]; then
-    log "IPTAL: girdi algilandi -> $(tr '\n' ' ' < "$HIT")"
-    clear_attempts
-    exit 0
+    if grep -q 'twrp-islemi' "$HIT" 2>/dev/null; then
+        log "TWRP islemi algilandi, islem bitene kadar bekleniyor (en fazla ${OP_WAIT}s)"
+        if ! wait_until_idle; then
+            log "IPTAL: islem suruyor, reboot edilmedi"
+            clear_attempts
+            exit 0
+        fi
+        log "islem bitti, yeniden kontrol ediliyor"
+    else
+        log "IPTAL: girdi algilandi -> $(tr '\n' ' ' < "$HIT")"
+        clear_attempts
+        exit 0
+    fi
 fi
 
 if operation_running; then
@@ -248,7 +348,7 @@ fi
 log "girdi gelmedi, sisteme yeniden baslatiliyor"
 
 # --- Fallback: ust uste boot basarisizsa donguyu kir -------------------------
-# Android bir kez acilip kalsa buraya tekrar gelmeyiz. Birkaq saniye icinde
+# Android bir kez acilip kalsa buraya tekrar gelmeyiz. Birkac saniye icinde
 # yine TWRP'ye dusuyorsak boot tutmuyor demektir: belli sayidan sonra reboot
 # etmeyi birakir, TWRP'yi adb icin acik tutariz.
 attempts=$(record_attempt)
@@ -294,6 +394,13 @@ fi
 sync
 sleep 1
 
+# Son kontrol: BCB temizligi sirasinda bir islem basladiysa reboot etme.
+if operation_running; then
+    log "IPTAL: reboot oncesi islem basladi, cihaz acik birakildi"
+    clear_attempts
+    exit 0
+fi
+
 # ---------------------------------------------------------------------------
 # 5) Yeniden baslat.
 #    ONEMLI: once DOGRUDAN reboot. misc zaten sifirlandigi icin bootloader
@@ -302,7 +409,13 @@ sleep 1
 # ---------------------------------------------------------------------------
 log "dogrudan reboot (misc temiz, TWRP bayragi yok)"
 sync
-reboot
+$REBOOT_CMD
+
+# Test kancasi: komut degistirildiyse yedek reboot yollarini denemeyin.
+if [ -n "${AUTOREBOT_REBOOT:-}" ]; then
+    log "reboot komutu (test) bitti"
+    exit 0
+fi
 
 sleep 5
 log "twrp reboot (yedek yol)"
