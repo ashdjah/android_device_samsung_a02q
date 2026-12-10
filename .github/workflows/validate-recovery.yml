@@ -35,3 +35,14 @@ jobs:
 
       - name: Validate recovery shell scripts
         run: bash .github/scripts/validate_recovery_shell.sh
+
+  autoreboot:
+    name: autoreboot cancel and operation guards
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout device tree
+        uses: actions/checkout@v4
+
+      - name: Test autoreboot behaviour
+        run: bash .github/scripts/test_autoreboot.sh
